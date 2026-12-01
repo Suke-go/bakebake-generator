@@ -28,6 +28,8 @@ const PREFECTURES_EN: Record<string, string> = {
 };
 
 const OVERSEAS = "海外";
+const DEMO_VISITOR_TYPE = "デモ参加者";
+const NATIONALITY_PREFIX = "国籍：";
 
 // ISO 3166-1 alpha-2, without Japan. Names come from the browser in the form's language.
 const COUNTRY_CODES = (
@@ -202,12 +204,235 @@ function ConsentScreen({ onAccept, onDecline, isDeclining, isEnglish }: { onAcce
     );
 }
 
+type QuickAnswers = {
+    familiarity: number;
+    yokaiPerception: string;
+    aiExperience: number;
+    age: string;
+    nationality: string;
+    gender: string;
+};
+
+// The stored values match the exhibition form; the labels are shortened to fit one row.
+const AGE_OPTIONS = [
+    { value: '10代', ja: '〜19', en: '<20' },
+    { value: '20代', ja: '20代', en: '20s' },
+    { value: '30代', ja: '30代', en: '30s' },
+    { value: '40代', ja: '40代', en: '40s' },
+    { value: '50代以上', ja: '50代〜', en: '50+' },
+];
+
+const GENDER_OPTIONS = [
+    { value: '男性', en: 'Man' },
+    { value: '女性', en: 'Woman' },
+    { value: 'その他', en: 'Other' },
+];
+
+const PERCEPTION_EN: Record<string, string> = {
+    character: 'A character from anime or games',
+    scary: 'Something frightening, felt on a dark road or in a dark place',
+    culture: 'A place-bound being from old tales and oral traditions',
+    psychology: 'A name people give to what they cannot explain',
+    spiritual: 'A being connected with shrines, temples, or festivals',
+    none: 'I have not thought much about it',
+};
+
+function chipStyle(selected: boolean): React.CSSProperties {
+    return {
+        padding: '0.9rem 0.6rem',
+        background: selected ? 'rgba(255,255,255,0.2)' : 'transparent',
+    };
+}
+
+/**
+ * The demo's entry questions: one question per screen, answered with a tap
+ * that moves straight on, ending with a short "about you" screen.
+ */
+function QuickEntryForm({ isEnglish, isSubmitting, error, onSubmit }: {
+    isEnglish: boolean;
+    isSubmitting: boolean;
+    error: string;
+    onSubmit: (answers: QuickAnswers) => void;
+}) {
+    const [step, setStep] = useState(0);
+    const [familiarity, setFamiliarity] = useState<number | null>(null);
+    const [yokaiPerception, setYokaiPerception] = useState('');
+    const [aiExperience, setAiExperience] = useState<number | null>(null);
+    const [age, setAge] = useState('');
+    const [nationality, setNationality] = useState('');
+    const [gender, setGender] = useState('');
+    const [missing, setMissing] = useState(false);
+    const countrySuggestions = useMemo(() => {
+        const locale = isEnglish ? 'en' : 'ja';
+        const nameOf = regionNames(locale);
+        return ['JP', ...COUNTRY_CODES].map(nameOf).sort((a, b) => a.localeCompare(b, locale));
+    }, [isEnglish]);
+    const STEPS = 4;
+
+    useEffect(() => {
+        window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    }, [step]);
+
+    // A short pause lets the tapped answer light up before the next question.
+    // A second quick tap on the same screen must not skip the next question.
+    const advance = () => {
+        const from = step;
+        setTimeout(() => setStep(s => (s === from ? Math.min(from + 1, STEPS - 1) : s)), 180);
+    };
+
+    const scale = (value: number | null, set: (n: number) => void, low: string, high: string) => (
+        <>
+            <div style={{ display: 'flex', gap: '0.5rem', width: '100%' }}>
+                {[1, 2, 3, 4, 5].map(num => (
+                    <button
+                        key={num}
+                        type="button"
+                        className={`interactive-button ${value === num ? 'active' : ''}`}
+                        onClick={() => { set(num); advance(); }}
+                        style={{ flex: 1, padding: '1.1rem 0', fontSize: '1.1rem', background: value === num ? 'rgba(255,255,255,0.2)' : 'transparent' }}
+                    >
+                        {num}
+                    </button>
+                ))}
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', fontSize: '0.8rem', opacity: 0.6 }}>
+                <span>{low}</span>
+                <span>{high}</span>
+            </div>
+        </>
+    );
+
+    const finish = () => {
+        const typed = nationality.trim();
+        if (!age || !typed) {
+            setMissing(true);
+            return;
+        }
+        if (familiarity === null || !yokaiPerception || aiExperience === null) {
+            setStep(familiarity === null ? 0 : !yokaiPerception ? 1 : 2);
+            return;
+        }
+        onSubmit({ familiarity, yokaiPerception, aiExperience, age, nationality: typed, gender });
+    };
+
+    const question = (text: string) => (
+        <p className="title-text" style={{ fontSize: '1.2rem', lineHeight: 1.8, textAlign: 'center', fontWeight: 400, margin: 0 }}>{text}</p>
+    );
+
+    let body: React.ReactNode;
+    if (step === 0) {
+        body = <>
+            {question(isEnglish ? 'How familiar are you with yokai or folklore?' : '「妖怪」や「伝承」に、どれくらい馴染みがありますか？')}
+            {scale(familiarity, setFamiliarity, isEnglish ? 'Not at all' : '全くない', isEnglish ? 'Very familiar' : '非常にある')}
+        </>;
+    } else if (step === 1) {
+        body = <>
+            {question(isEnglish ? 'What does “yokai” mean to you?' : '「妖怪」に一番近いのは？')}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', width: '100%' }}>
+                {YOKAI_PERCEPTION_OPTIONS.map(opt => (
+                    <button
+                        key={opt.value}
+                        type="button"
+                        className={`interactive-button ${yokaiPerception === opt.value ? 'active' : ''}`}
+                        onClick={() => { setYokaiPerception(opt.value); advance(); }}
+                        style={{ ...chipStyle(yokaiPerception === opt.value), textAlign: 'left', fontSize: '0.92rem', lineHeight: 1.5 }}
+                    >
+                        {isEnglish ? PERCEPTION_EN[opt.value] : opt.label}
+                    </button>
+                ))}
+            </div>
+        </>;
+    } else if (step === 2) {
+        body = <>
+            {question(isEnglish ? 'How often do you use generative AI (ChatGPT, image generators)?' : '生成AI（ChatGPT、画像生成AIなど）をどれくらい使いますか？')}
+            {scale(aiExperience, setAiExperience, isEnglish ? 'Never' : '全くない', isEnglish ? 'Regularly' : '日常的に使う')}
+        </>;
+    } else {
+        body = <>
+            {question(isEnglish ? 'Last, a little about you' : '最後に、あなたについて')}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', width: '100%' }}>
+                <span className="body-text" style={{ fontSize: '0.9rem', opacity: 0.75 }}>{isEnglish ? 'Age' : '年齢'}</span>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '0.4rem' }}>
+                    {AGE_OPTIONS.map(opt => (
+                        <button key={opt.value} type="button" className={`interactive-button ${age === opt.value ? 'active' : ''}`} onClick={() => setAge(opt.value)} style={{ ...chipStyle(age === opt.value), fontSize: '0.85rem' }}>
+                            {isEnglish ? opt.en : opt.ja}
+                        </button>
+                    ))}
+                </div>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', width: '100%' }}>
+                <label className="body-text" htmlFor="quick-nationality" style={{ fontSize: '0.9rem', opacity: 0.75 }}>{isEnglish ? 'Nationality' : '国籍'}</label>
+                <input
+                    id="quick-nationality"
+                    type="text"
+                    className="glass-input"
+                    list="quick-nationality-list"
+                    autoComplete="off"
+                    maxLength={64}
+                    placeholder={isEnglish ? 'e.g. Japan, France' : '例：日本、アメリカ'}
+                    value={nationality}
+                    onChange={e => setNationality(e.target.value)}
+                    style={{ padding: '1rem', width: '100%' }}
+                />
+                <datalist id="quick-nationality-list">
+                    {countrySuggestions.map(name => <option key={name} value={name} />)}
+                </datalist>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', width: '100%' }}>
+                <span className="body-text" style={{ fontSize: '0.9rem', opacity: 0.75 }}>{isEnglish ? 'Gender (optional)' : '性別（任意）'}</span>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.4rem' }}>
+                    {GENDER_OPTIONS.map(opt => (
+                        <button key={opt.value} type="button" className={`interactive-button ${gender === opt.value ? 'active' : ''}`} onClick={() => setGender(g => g === opt.value ? '' : opt.value)} style={{ ...chipStyle(gender === opt.value), fontSize: '0.85rem' }}>
+                            {isEnglish ? opt.en : opt.value}
+                        </button>
+                    ))}
+                </div>
+            </div>
+            {(missing && (!age || !nationality.trim())) && (
+                <div role="alert" style={{ color: '#ff6b6b', textAlign: 'center', fontSize: '0.9rem' }}>
+                    {isEnglish ? 'Please choose your age and type your nationality.' : '年齢と国籍を入力してください。'}
+                </div>
+            )}
+            {error && <div role="alert" style={{ color: '#ff6b6b', textAlign: 'center', fontSize: '0.9rem' }}>{error}</div>}
+            <button type="button" className="interactive-button" disabled={isSubmitting} onClick={finish} style={{ width: '100%', padding: '1.2rem', fontSize: '1.1rem', marginTop: '0.5rem' }}>
+                {isSubmitting ? (isEnglish ? 'Saving...' : '処理中...') : (isEnglish ? 'Start' : 'はじめる')}
+            </button>
+        </>;
+    }
+
+    return (
+        <div data-yokai-zone="survey-enter-quick" style={{
+            minHeight: '100dvh',
+            padding: '2rem 1rem 3rem',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            width: '100%',
+        }}>
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1.6rem', width: '100%', maxWidth: 480, margin: 'auto 0' }}>
+                <div aria-label={isEnglish ? `Question ${step + 1} of ${STEPS}` : `${STEPS}問中${step + 1}問目`} style={{ display: 'flex', gap: '0.5rem' }}>
+                    {Array.from({ length: STEPS }, (_, i) => (
+                        <span key={i} style={{ width: 8, height: 8, borderRadius: '50%', background: 'currentColor', opacity: i <= step ? 0.85 : 0.2 }} />
+                    ))}
+                </div>
+                {body}
+                {step > 0 && (
+                    <button type="button" onClick={() => setStep(s => s - 1)} className="body-text" style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', fontSize: '0.85rem', opacity: 0.5, textDecoration: 'underline', padding: '0.5rem' }}>
+                        {isEnglish ? 'Back' : '戻る'}
+                    </button>
+                )}
+            </div>
+        </div>
+    );
+}
+
 /**
  * Consent screen and entry questionnaire. Creates the survey row (and the
  * research session when available), remembers its id on this device, and
  * hands the id to the caller, which decides where the participant goes next.
+ * With `quick`, the questionnaire is the demo's tap-through version.
  */
-export default function EntrySurvey({ isEnglish, onComplete }: { isEnglish: boolean; onComplete: (id: string) => void }) {
+export default function EntrySurvey({ isEnglish, onComplete, quick = false }: { isEnglish: boolean; onComplete: (id: string) => void; quick?: boolean }) {
     const [consentAccepted, setConsentAccepted] = useState(false);
     const [isDeclining, setIsDeclining] = useState(false);
     const [visitorType, setVisitorType] = useState("");
@@ -251,6 +476,37 @@ export default function EntrySurvey({ isEnglish, onComplete }: { isEnglish: bool
         // Overseas visitors are stored with their country, in English for one spelling per country.
         const originValue = origin === OVERSEAS ? `${OVERSEAS}（${regionNames('en')(country)}）` : origin;
 
+        await saveEntry({
+            visitorType,
+            origin: originValue,
+            familiarity: familiarity as number,
+            preImage: preImage.trim(),
+            age,
+            gender,
+            yokaiPerception,
+            aiExperience,
+        });
+    };
+
+    // The demo has no visitor-type question; its rows are marked as demo
+    // participants, and the typed nationality goes where the origin is kept.
+    const handleQuickSubmit = (answers: QuickAnswers) => {
+        setError("");
+        void saveEntry({
+            visitorType: DEMO_VISITOR_TYPE,
+            origin: `${NATIONALITY_PREFIX}${answers.nationality}`,
+            familiarity: answers.familiarity,
+            preImage: '',
+            age: answers.age,
+            gender: answers.gender,
+            yokaiPerception: answers.yokaiPerception,
+            aiExperience: answers.aiExperience,
+        });
+    };
+
+    const saveEntry = async ({ visitorType, origin: originValue, familiarity, preImage, age, gender, yokaiPerception, aiExperience }: {
+        visitorType: string; origin: string; familiarity: number; preImage: string; age: string; gender: string; yokaiPerception: string; aiExperience: number | null;
+    }) => {
         setIsSubmitting(true);
 
         try {
@@ -258,7 +514,7 @@ export default function EntrySurvey({ isEnglish, onComplete }: { isEnglish: bool
                 visitorType,
                 origin: originValue,
                 familiarity,
-                preImage: preImage.trim(),
+                preImage,
                 age,
                 gender: gender || null,
                 yokaiPerception,
@@ -289,7 +545,7 @@ export default function EntrySurvey({ isEnglish, onComplete }: { isEnglish: bool
                     .from('surveys')
                     .insert([{
                         visitor_type: visitorType, pre_origin: originValue, pre_familiarity: familiarity,
-                        pre_image: preImage.trim() || null, pre_age: age, pre_gender: gender || null,
+                        pre_image: preImage || null, pre_age: age, pre_gender: gender || null,
                         pre_yokai_perception: yokaiPerception, pre_ai_experience: aiExperience,
                     }])
                     .select();
@@ -338,6 +594,10 @@ export default function EntrySurvey({ isEnglish, onComplete }: { isEnglish: bool
                 isEnglish={isEnglish}
             />
         );
+    }
+
+    if (quick) {
+        return <QuickEntryForm isEnglish={isEnglish} isSubmitting={isSubmitting} error={error} onSubmit={handleQuickSubmit} />;
     }
 
     return (

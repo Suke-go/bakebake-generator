@@ -102,6 +102,7 @@ function DemoContent() {
         return (
             <EntrySurvey
                 isEnglish={isEnglish}
+                quick
                 onComplete={id => {
                     setTicketId(id);
                     setStage('door');
