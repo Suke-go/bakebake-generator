@@ -898,7 +898,7 @@ export default function Phase3Reveal() {
                         </div>
 
                         {isDemo && (
-                            <a href="/collection" target="_blank" rel="noopener noreferrer" className="button" style={{ textDecoration: 'none', textAlign: 'center' }}>
+                            <a href={`/collection?mine=${state.ticketId ?? ''}${isEnglish ? '&lang=en' : ''}`} target="_blank" rel="noopener noreferrer" className="button" style={{ textDecoration: 'none', textAlign: 'center' }}>
                                 {isEnglish ? 'See the yokai others have made' : 'ほかの人が作った妖怪を見る'}
                             </a>
                         )}

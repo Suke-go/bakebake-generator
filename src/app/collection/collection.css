@@ -287,3 +287,70 @@
     border: 1px solid hsla(40, 5%, 40%, 0.15);
     border-bottom: none;
 }
+/* ─── Language switch, "your yokai", translation ─── */
+.collection-lang {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.4rem;
+    max-width: 1400px;
+    margin: 0 auto 1rem;
+}
+
+.collection-lang button {
+    background: transparent;
+    border: 1px solid hsla(40, 15%, 50%, 0.3);
+    color: var(--text-dim);
+    font-family: var(--font-main);
+    font-size: 0.8rem;
+    letter-spacing: 0.08em;
+    padding: 0.4rem 0.8rem;
+    border-radius: 2px;
+    cursor: pointer;
+}
+
+.collection-lang button[aria-pressed="true"] {
+    color: var(--text-bright);
+    border-color: hsla(40, 20%, 70%, 0.7);
+}
+
+.yokai-tile.is-mine::before {
+    border-color: hsla(40, 45%, 70%, 0.85);
+    box-shadow: 0 0 18px hsla(40, 40%, 60%, 0.25);
+}
+
+.tile-mine-badge {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    z-index: 2;
+    padding: 0.25rem 0.6rem;
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
+    color: hsl(230, 24%, 6%);
+    background: hsla(40, 45%, 80%, 0.92);
+    border-radius: 2px;
+}
+
+.collection-gloss {
+    text-align: center;
+    margin: 0.2rem 0 0;
+    color: var(--text-dim);
+    font-size: 0.95rem;
+}
+
+.collection-note {
+    color: var(--text-dim);
+    font-size: 0.85rem;
+    margin: 0 0 0.8rem;
+}
+
+.collection-original-toggle {
+    background: none;
+    border: none;
+    color: var(--text-dim);
+    font-family: var(--font-main);
+    font-size: 0.8rem;
+    text-decoration: underline;
+    padding: 0.6rem 0 0;
+    cursor: pointer;
+}

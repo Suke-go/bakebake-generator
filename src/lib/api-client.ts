@@ -510,7 +510,9 @@ export interface FolkloreTranslationResponse {
 export async function translateFolklore(
     records: Array<{ id: string; kaiiName: string; content: string; location: string }>,
     signal?: AbortSignal,
+    /** 'visitor' when the records are yokai that visitors made (the collection). */
+    source: 'archive' | 'visitor' = 'archive',
 ): Promise<FolkloreTranslationResponse> {
     throwIfAborted(signal);
-    return withAbortSignal(requestJsonInternal<FolkloreTranslationResponse>('/api/translate-folklore', { records }), signal);
+    return withAbortSignal(requestJsonInternal<FolkloreTranslationResponse>('/api/translate-folklore', { records, source }), signal);
 }

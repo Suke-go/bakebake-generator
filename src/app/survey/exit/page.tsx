@@ -328,7 +328,7 @@ function ExitSurveyForm() {
                             </>
                         )}
                         {isDemo && (
-                            <a href="/collection" className="interactive-button" style={{ padding: '1rem 2rem', textDecoration: 'none' }}>
+                            <a href={`/collection?mine=${id ?? ''}${isEnglish ? '&lang=en' : ''}`} className="interactive-button" style={{ padding: '1rem 2rem', textDecoration: 'none' }}>
                                 {isEnglish ? 'See the yokai others have made' : 'ほかの人が作った妖怪を見る'}
                             </a>
                         )}

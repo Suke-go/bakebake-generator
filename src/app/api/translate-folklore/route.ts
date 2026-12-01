@@ -40,9 +40,14 @@ function remember(key: string, value: FolkloreTranslation) {
     translationCache.set(key, value);
 }
 
-function buildPrompt(records: RecordInput[]): string {
+/** 'archive' = Nichibunken records; 'visitor' = a yokai a visitor made, shown in /collection. */
+type Source = 'archive' | 'visitor';
+
+function buildPrompt(records: RecordInput[], source: Source): string {
     return [
-        'You translate entries from a Japanese folklore archive (the Nichibunken Kaii-Yokai Folklore Database) for a visitor who cannot read Japanese.',
+        source === 'visitor'
+            ? 'You translate yokai that visitors made at a Japanese folklore exhibition, each a name and a short story, for a reader who cannot read Japanese.'
+            : 'You translate entries from a Japanese folklore archive (the Nichibunken Kaii-Yokai Folklore Database) for a visitor who cannot read Japanese.',
         'Return exactly one JSON object: {"translations":[{"id":string,"reading":string,"gloss":string,"summary":string,"place":string}, ...]} with one entry for every record below, in the same order.',
         '`id` is the id inside the brackets, without the brackets.',
         '`reading` is the record name romanized in Hepburn, words joined by hyphens where natural (e.g. "Kitsune-bi"). Romanize descriptive names too.',
@@ -131,6 +136,7 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: 'Request body must be valid JSON' }, { status: 400 });
     }
     const rawRecords = (payload as { records?: unknown })?.records;
+    const source: Source = (payload as { source?: unknown })?.source === 'visitor' ? 'visitor' : 'archive';
     if (!Array.isArray(rawRecords) || rawRecords.length === 0) {
         return NextResponse.json({ error: 'records are required' }, { status: 400 });
     }
@@ -156,7 +162,7 @@ export async function POST(req: Request) {
         return NextResponse.json({ translations: cached, usedModel: 'unconfigured' });
     }
 
-    const responseText = await callModel(buildPrompt(missing), req.signal);
+    const responseText = await callModel(buildPrompt(missing, source), req.signal);
     const fresh = responseText ? parseTranslations(responseText, new Set(missing.map((record) => record.id))) : [];
     for (const translation of fresh) {
         const record = missing.find((item) => item.id === translation.id);

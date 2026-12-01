@@ -1,8 +1,9 @@
 "use client";
 
-import React, { Suspense, useEffect, useState, useCallback } from 'react';
+import React, { Suspense, useEffect, useState, useCallback, useMemo } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
+import { translateFolklore } from '@/lib/api-client';
 import '@/app/globals.css';
 import './collection.css'; // We will create this next for specific styles
 
@@ -36,13 +37,73 @@ const PERCEPTION_MAP: Record<string, string> = {
     none: 'とくにない',
 };
 
+const COPY = {
+    ja: {
+        title: '蒐集目録', subtitle: 'YOKAI ARCHIVES', loading: '読み込み中...', noImage: '無形',
+        story: '【 縁起 】', noStory: '物語は語られていない...', yours: 'あなたの妖怪', close: '閉じる',
+    },
+    en: {
+        title: 'Yokai Archives', subtitle: 'YOKAI MADE BY VISITORS', loading: 'Loading...', noImage: 'Formless',
+        story: 'Origin story', noStory: 'No story has been told...', yours: 'Your yokai', close: 'Close',
+        translating: 'Translating...', translationFailed: 'The English translation is not available right now. Showing the original.',
+        showOriginal: 'Show the Japanese original', hideOriginal: 'Hide the Japanese original',
+    },
+};
+
+const JAPANESE_TEXT = /[぀-ヿ㐀-鿿]/;
+
+type Translation = { name: string; reading: string; story: string } | 'failed';
+
 function CollectionContent() {
+    const searchParams = useSearchParams();
     // /collection?staff=1 sits behind the PIN (see proxy.ts) and adds the survey answers.
-    const isStaffView = useSearchParams().has('staff');
+    const isStaffView = searchParams.has('staff');
+    // ?mine=<id> comes from the end of /demo: that participant's yokai is shown first.
+    const mineId = searchParams.get('mine');
+    const [locale, setLocaleState] = useState<'ja' | 'en'>(searchParams.get('lang') === 'en' ? 'en' : 'ja');
+    const isEnglish = locale === 'en';
     const [surveys, setSurveys] = useState<SurveyRecord[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [selectedYokai, setSelectedYokai] = useState<SurveyRecord | null>(null);
+    const [translations, setTranslations] = useState<Record<string, Translation>>({});
+    const [showOriginal, setShowOriginal] = useState(false);
+
+    const setLocale = useCallback((next: 'ja' | 'en') => {
+        setLocaleState(next);
+        const url = new URL(window.location.href);
+        if (next === 'en') url.searchParams.set('lang', 'en'); else url.searchParams.delete('lang');
+        window.history.replaceState(null, '', url);
+    }, []);
+
+    const ordered = useMemo(() => {
+        if (!mineId) return surveys;
+        const mine = surveys.find(s => s.id === mineId);
+        return mine ? [mine, ...surveys.filter(s => s.id !== mineId)] : surveys;
+    }, [surveys, mineId]);
+
+    // English readers get the yokai they open translated; the result is kept for this visit.
+    const selectedId = selectedYokai?.id;
+    const needsTranslation = !!selectedYokai && isEnglish
+        && JAPANESE_TEXT.test(`${selectedYokai.yokai_name ?? ''}${selectedYokai.yokai_desc ?? ''}`)
+        && !translations[selectedYokai.id];
+    useEffect(() => {
+        if (!needsTranslation || !selectedYokai) return;
+        const controller = new AbortController();
+        const record = selectedYokai;
+        translateFolklore(
+            [{ id: record.id, kaiiName: record.yokai_name ?? '', content: record.yokai_desc ?? '', location: '' }],
+            controller.signal,
+            'visitor',
+        ).then(result => {
+            const hit = result.translations.find(t => t.id === record.id);
+            setTranslations(prev => ({ ...prev, [record.id]: hit ? { name: hit.gloss, reading: hit.reading, story: hit.summary } : 'failed' }));
+        }).catch(() => {
+            if (!controller.signal.aborted) setTranslations(prev => ({ ...prev, [record.id]: 'failed' }));
+        });
+        return () => controller.abort();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [needsTranslation, selectedId]);
 
     useEffect(() => {
         const fetchSurveys = async () => {
@@ -57,9 +118,9 @@ function CollectionContent() {
 
                 if (error) throw error;
                 if (data) setSurveys(data as unknown as SurveyRecord[]);
-            } catch (err: any) {
+            } catch (err: unknown) {
                 console.error(err);
-                setError(err.message);
+                setError(err instanceof Error ? err.message : String((err as { message?: unknown })?.message ?? err));
             } finally {
                 setIsLoading(false);
             }
@@ -100,6 +161,7 @@ function CollectionContent() {
 
     const openModal = useCallback((yokai: SurveyRecord) => {
         setSelectedYokai(yokai);
+        setShowOriginal(false);
         // Prevent background scrolling when modal is open
         document.body.style.overflow = 'hidden';
     }, []);
@@ -109,10 +171,12 @@ function CollectionContent() {
         document.body.style.overflow = 'auto';
     }, []);
 
+    const copy = COPY[locale];
+
     if (isLoading) {
         return (
             <div className="collection-loading">
-                <div className="generation-wait">読み込み中...</div>
+                <div className="generation-wait">{copy.loading}</div>
             </div>
         );
     }
@@ -121,28 +185,37 @@ function CollectionContent() {
         return <div className="collection-error">Error: {error}</div>;
     }
 
+    const selectedTranslation = selectedYokai && isEnglish ? translations[selectedYokai.id] : undefined;
+    const isTranslating = needsTranslation;
+    const translated = selectedTranslation && selectedTranslation !== 'failed' ? selectedTranslation : null;
+
     return (
-        <div data-yokai-zone="collection-main" className="collection-container fade-in">
+        <div data-yokai-zone="collection-main" className="collection-container fade-in" lang={locale}>
+            <div className="collection-lang" role="group" aria-label="Language">
+                <button type="button" lang="ja" aria-pressed={!isEnglish} onClick={() => setLocale('ja')}>日本語</button>
+                <button type="button" lang="en" aria-pressed={isEnglish} onClick={() => setLocale('en')}>English</button>
+            </div>
             <header className="collection-header">
-                <h1 className="collection-title">蒐集目録</h1>
-                <p className="label" style={{ marginTop: '0.5rem' }}>YOKAI ARCHIVES</p>
+                <h1 className="collection-title">{copy.title}</h1>
+                <p className="label" style={{ marginTop: '0.5rem' }}>{copy.subtitle}</p>
                 <div className="jp-separator">・</div>
             </header>
 
             {/* Masonry-like Grid */}
             <div className="yokai-grid">
-                {surveys.map(survey => (
+                {ordered.map(survey => (
                     <div
                         key={survey.id}
-                        className="yokai-tile float-up"
+                        className={`yokai-tile float-up${survey.id === mineId ? ' is-mine' : ''}`}
                         onClick={() => openModal(survey)}
                     >
                         <div className="tile-image-wrapper">
                             {survey.yokai_image_b64 ? (
                                 <img src={survey.yokai_image_b64} alt={survey.yokai_name || ''} loading="lazy" />
                             ) : (
-                                <div className="no-image">無形</div>
+                                <div className="no-image">{copy.noImage}</div>
                             )}
+                            {survey.id === mineId && <div className="tile-mine-badge">{copy.yours}</div>}
                             <div className="tile-overlay">
                                 <div className="tile-name">{survey.yokai_name}</div>
                             </div>
@@ -155,7 +228,7 @@ function CollectionContent() {
             {selectedYokai && (
                 <div className="yokai-modal-backdrop fade-in" onClick={closeModal}>
                     <div className="yokai-modal-content" onClick={e => e.stopPropagation()}>
-                        <button className="modal-close" onClick={closeModal}>×</button>
+                        <button className="modal-close" onClick={closeModal} aria-label={copy.close}>×</button>
 
                         <div className="modal-inner">
                             <div className="modal-image-col">
@@ -164,16 +237,40 @@ function CollectionContent() {
                                         <img src={selectedYokai.yokai_image_b64} alt={selectedYokai.yokai_name || ''} />
                                     )}
                                 </div>
-                                <h2 className="reveal-name ink-spread">{selectedYokai.yokai_name}</h2>
+                                {translated ? (
+                                    <>
+                                        <h2 className="reveal-name ink-spread">{translated.reading || translated.name}</h2>
+                                        {translated.reading && translated.name && <p className="collection-gloss">{translated.name}</p>}
+                                        <p className="collection-gloss" lang="ja" style={{ opacity: 0.55 }}>{selectedYokai.yokai_name}</p>
+                                    </>
+                                ) : (
+                                    <h2 className="reveal-name ink-spread">{selectedYokai.yokai_name}</h2>
+                                )}
                                 <p className="label" style={{ textAlign: 'center', marginTop: '4px' }}>ID: ...{selectedYokai.id.substring(selectedYokai.id.length - 6)}</p>
                             </div>
 
                             <div className="modal-info-col">
                                 <div className="info-section">
-                                    <h3 className="section-label">【 縁起 】</h3>
-                                    <p className="reveal-narrative" style={{ textAlign: 'left', marginTop: 0, paddingRight: '1rem' }}>
-                                        {selectedYokai.yokai_desc || '物語は語られていない...'}
-                                    </p>
+                                    <h3 className="section-label">{selectedYokai.id === mineId ? `${copy.story} · ${copy.yours}` : copy.story}</h3>
+                                    {isTranslating && <p className="collection-note">{COPY.en.translating}</p>}
+                                    {selectedTranslation === 'failed' && <p className="collection-note">{COPY.en.translationFailed}</p>}
+                                    {!isTranslating && (
+                                        <p className="reveal-narrative" lang={translated ? 'en' : undefined} style={{ textAlign: 'left', marginTop: 0, paddingRight: '1rem' }}>
+                                            {translated ? translated.story : (selectedYokai.yokai_desc || copy.noStory)}
+                                        </p>
+                                    )}
+                                    {translated && selectedYokai.yokai_desc && (
+                                        <>
+                                            <button type="button" className="collection-original-toggle" onClick={() => setShowOriginal(v => !v)} aria-expanded={showOriginal}>
+                                                {showOriginal ? COPY.en.hideOriginal : COPY.en.showOriginal}
+                                            </button>
+                                            {showOriginal && (
+                                                <p className="reveal-narrative" lang="ja" style={{ textAlign: 'left', marginTop: '0.8rem', paddingRight: '1rem', opacity: 0.7 }}>
+                                                    {selectedYokai.yokai_desc}
+                                                </p>
+                                            )}
+                                        </>
+                                    )}
                                 </div>
 
                                 {isStaffView && <div className="info-section survey-results">
