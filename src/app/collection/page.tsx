@@ -13,7 +13,7 @@ type SurveyRecord = {
     visitor_type: string | null;
     yokai_name: string | null;
     yokai_desc: string | null;
-    yokai_image_b64: string | null;
+    yokai_image_b64?: string | null;
     // Survey answers: loaded and shown in the staff view only.
     pre_origin?: string | null;
     pre_age?: string | null;
@@ -27,7 +27,18 @@ type SurveyRecord = {
 };
 
 // The public gallery shows the yokai only.
-const PUBLIC_COLUMNS = 'id, created_at, yokai_name, yokai_desc, yokai_image_b64';
+// Images are not part of the list: each tile loads its own from
+// /api/yokai-image?id=<id> as it scrolls into view.
+const PUBLIC_COLUMNS = 'id, created_at, yokai_name, yokai_desc';
+const STAFF_COLUMNS = `${PUBLIC_COLUMNS}, visitor_type, pre_origin, pre_age, pre_gender, pre_familiarity, pre_yokai_perception, post_impression, post_theme, post_action, post_completed`;
+const imageUrl = (id: string) => `/api/yokai-image?id=${id}`;
+
+// Realtime rows arrive whole; the image is dropped so it is not held twice.
+function withoutImage(record: SurveyRecord): SurveyRecord {
+    const { yokai_image_b64: _image, ...rest } = record;
+    void _image;
+    return rest;
+}
 
 // Map perception types to Japanese strings
 const PERCEPTION_MAP: Record<string, string> = {
@@ -68,6 +79,8 @@ function CollectionContent() {
     const [selectedYokai, setSelectedYokai] = useState<SurveyRecord | null>(null);
     const [translations, setTranslations] = useState<Record<string, Translation>>({});
     const [showOriginal, setShowOriginal] = useState(false);
+    const [missingImages, setMissingImages] = useState<ReadonlySet<string>>(new Set());
+    const markMissing = useCallback((id: string) => setMissingImages(prev => new Set(prev).add(id)), []);
 
     const setLocale = useCallback((next: 'ja' | 'en') => {
         setLocaleState(next);
@@ -112,7 +125,7 @@ function CollectionContent() {
                 // We only want to show ones that actually have a Yokai generated
                 const { data, error } = await supabase
                     .from('surveys')
-                    .select(isStaffView ? '*' : PUBLIC_COLUMNS)
+                    .select(isStaffView ? STAFF_COLUMNS : PUBLIC_COLUMNS)
                     .not('yokai_name', 'is', null)
                     .order('created_at', { ascending: false });
 
@@ -132,12 +145,12 @@ function CollectionContent() {
         const channel = supabase.channel('collection-changes')
             .on('postgres_changes', { event: '*', schema: 'public', table: 'surveys' }, (payload) => {
                 if (payload.eventType === 'INSERT') {
-                    const newRec = payload.new as SurveyRecord;
+                    const newRec = withoutImage(payload.new as SurveyRecord);
                     if (newRec.yokai_name) {
                         setSurveys(prev => [newRec, ...prev]);
                     }
                 } else if (payload.eventType === 'UPDATE') {
-                    const updatedRec = payload.new as SurveyRecord;
+                    const updatedRec = withoutImage(payload.new as SurveyRecord);
                     setSurveys(prev => {
                         // If it just got a yokai_name, we might need to add it, or update existing
                         const exists = prev.some(s => s.id === updatedRec.id);
@@ -210,8 +223,8 @@ function CollectionContent() {
                         onClick={() => openModal(survey)}
                     >
                         <div className="tile-image-wrapper">
-                            {survey.yokai_image_b64 ? (
-                                <img src={survey.yokai_image_b64} alt={survey.yokai_name || ''} loading="lazy" />
+                            {!missingImages.has(survey.id) ? (
+                                <img src={imageUrl(survey.id)} alt={survey.yokai_name || ''} loading="lazy" decoding="async" onError={() => markMissing(survey.id)} />
                             ) : (
                                 <div className="no-image">{copy.noImage}</div>
                             )}
@@ -233,8 +246,8 @@ function CollectionContent() {
                         <div className="modal-inner">
                             <div className="modal-image-col">
                                 <div className="reveal-image-frame ink-bleed-border">
-                                    {selectedYokai.yokai_image_b64 && (
-                                        <img src={selectedYokai.yokai_image_b64} alt={selectedYokai.yokai_name || ''} />
+                                    {!missingImages.has(selectedYokai.id) && (
+                                        <img src={imageUrl(selectedYokai.id)} alt={selectedYokai.yokai_name || ''} />
                                     )}
                                 </div>
                                 {translated ? (
