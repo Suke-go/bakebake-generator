@@ -153,6 +153,23 @@ function getImageFromResponse(
     return null;
 }
 
+// A 1024px PNG from the model is 2–4 MB as base64. Thirty phones receiving that
+// at once over venue Wi-Fi stall, so the image is sent as JPEG, about a tenth
+// of the size. If sharp is unavailable the original image is sent unchanged.
+async function shrinkForTransfer(image: { base64: string; mimeType: string; usedModel: string }) {
+    try {
+        const { default: sharp } = await import('sharp');
+        const jpeg = await sharp(Buffer.from(image.base64, 'base64'))
+            .flatten({ background: '#ffffff' })
+            .jpeg({ quality: 86, mozjpeg: true })
+            .toBuffer();
+        return { ...image, base64: jpeg.toString('base64'), mimeType: 'image/jpeg' };
+    } catch (error) {
+        console.warn('shrinkForTransfer: sending the original image:', toErrorMessage(error));
+        return image;
+    }
+}
+
 function getImagePromptConfig(
     model: string,
     imagePrompt: string
@@ -525,7 +542,7 @@ export async function POST(req: Request) {
                 };
             }
 
-            const imageResult = imageResultState.value;
+            const imageResult = imageResultState.value ? await shrinkForTransfer(imageResultState.value) : null;
 
             if (!imageResult) {
                 warnings.push('画像の生成に失敗しました。テキストのみの応答を返します。');
