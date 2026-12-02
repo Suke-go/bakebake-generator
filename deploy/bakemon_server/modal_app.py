@@ -17,8 +17,12 @@ Local test:
     modal run modal_app.py
 """
 
+import hmac
+import os
+
 import modal
-from pydantic import BaseModel
+from fastapi import Header, HTTPException
+from pydantic import BaseModel, Field
 
 app = modal.App("bakemon-rerank")
 
@@ -85,26 +89,34 @@ class Reranker:
         return logits.float().cpu().tolist()
 
 
+# Bounds keep one call to a single search's worth of work (the site sends
+# at most 50 candidates).
 class CandidateIn(BaseModel):
-    id: str
-    text: str
+    id: str = Field(max_length=200)
+    text: str = Field(max_length=10000)
 
 
 class RerankIn(BaseModel):
-    query: str
-    candidates: list[CandidateIn]
+    query: str = Field(max_length=4000)
+    candidates: list[CandidateIn] = Field(max_length=60)
 
 
 # The CPU-only web endpoint waits on the GPU call, so its limit sits just
 # above the GPU call's and above the site's own 110-second wait.
-@app.function(image=image, max_containers=2, timeout=150)
+# Only bakemon.net holds the token (Vercel env RURI_RERANK_TOKEN); the
+# endpoint URL alone no longer starts a GPU.
+@app.function(image=image, secrets=[modal.Secret.from_name("bakemon-rerank-auth")],
+              max_containers=2, timeout=150)
 @modal.concurrent(max_inputs=16)
 @modal.fastapi_endpoint(method="POST")
-def rerank(payload: RerankIn):
+def rerank(payload: RerankIn, authorization: str = Header(default="")):
     """
     POST body: {"query": str, "candidates": [{"id": str, "text": str}, ...]}
+    Header:    Authorization: Bearer <RERANK_TOKEN>
     Response:  {"ranked": [{"id": str, "score": float}, ...]}
     """
+    if not hmac.compare_digest(authorization, "Bearer " + os.environ["RERANK_TOKEN"]):
+        raise HTTPException(status_code=401, detail="Unauthorized")
     if not payload.query or not payload.candidates:
         return {"ranked": []}
 

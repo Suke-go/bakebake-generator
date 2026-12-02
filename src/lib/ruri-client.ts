@@ -38,7 +38,11 @@ export async function ruriRerank(
     try {
         const res = await fetch(url, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json; charset=utf-8' },
+            // The Modal endpoint rejects calls without this token (bakemon-rerank-auth).
+            headers: {
+                'Content-Type': 'application/json; charset=utf-8',
+                ...(process.env.RURI_RERANK_TOKEN ? { Authorization: `Bearer ${process.env.RURI_RERANK_TOKEN}` } : {}),
+            },
             body: JSON.stringify({ query, candidates }),
             signal: controller.signal,
         });
