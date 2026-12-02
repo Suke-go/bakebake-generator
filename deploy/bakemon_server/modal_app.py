@@ -46,7 +46,14 @@ image = (
 
 # One search sends four rerank calls at once. Letting a container take several
 # inputs means they share one cold start instead of each waiting for its own.
-@app.cls(image=image, gpu="T4", scaledown_window=120, min_containers=0)
+#
+# Cost guard: on 2026-12-01/02 four T4 containers ran without a break for 33
+# hours (about $80) while the site had no traffic. So at most one GPU
+# container ever runs, a call that has not finished in two minutes is ended,
+# and a failed call is not retried. Calls beyond the eight a container takes
+# wait in Modal's queue instead of starting more GPUs.
+@app.cls(image=image, gpu="T4", scaledown_window=120, min_containers=0,
+         max_containers=1, timeout=120, startup_timeout=300, retries=0)
 @modal.concurrent(max_inputs=8)
 class Reranker:
     @modal.enter()
@@ -88,7 +95,9 @@ class RerankIn(BaseModel):
     candidates: list[CandidateIn]
 
 
-@app.function(image=image)
+# The CPU-only web endpoint waits on the GPU call, so its limit sits just
+# above the GPU call's and above the site's own 110-second wait.
+@app.function(image=image, max_containers=2, timeout=150)
 @modal.concurrent(max_inputs=16)
 @modal.fastapi_endpoint(method="POST")
 def rerank(payload: RerankIn):
